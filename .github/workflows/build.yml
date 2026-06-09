@@ -1,0 +1,93 @@
+name: Compilar MarauderApp Completo
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: beevelop/cordova:latest
+
+    steps:
+      - name: 🛠️ Preparar Estrutura Nativa e Ícones
+        run: |
+          cordova create MarauderApp com.exemplo.marauderapp MarauderApp
+          cd MarauderApp
+          cordova platform add android@13.0.0
+          cordova plugin add cordova-plugin-serial
+          
+          # 1. Criar estrutura de pastas do ícone (igual ao seu projeto Calendário)
+          mkdir -p app/src/main/res/mipmap-anydpi-v26
+          mkdir -p app/src/main/res/mipmap-mdpi
+          mkdir -p app/src/main/res/mipmap-hdpi
+          mkdir -p app/src/main/res/mipmap-xhdpi
+          mkdir -p app/src/main/res/mipmap-xxhdpi
+          mkdir -p app/src/main/res/mipmap-xxxhdpi
+          mkdir -p www/img
+          
+          # 2. Baixar imagens
+          curl -L "https://img.icons8.com/color/512/futurama-bender.png" -o app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          curl -L "https://i.ibb.co/6P74S4Z/54639.jpg" -o www/img/fundo.jpg
+          
+          # 3. Criar XML de Ícone Adaptável
+          cat << 'EOF' > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="#000000" />
+              <foreground android:drawable="@mipmap/ic_launcher" />
+          </adaptive-icon>
+          EOF
+
+          # 4. Patch de segurança
+          FILE_PATH=$(find . -name "Serial.java" | head -n 1)
+          sed -i 's/PendingIntent.getBroadcast(context, 0, intent, 0)/PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)/g' "$FILE_PATH"
+
+      - name: 📝 Copiar Interface (Fundo corrigido)
+        run: |
+          cat << 'EOF' > MarauderApp/www/index.html
+          <!DOCTYPE html>
+          <html>
+          <head>
+              <meta charset="UTF-8">
+              <style>
+                  body { margin:0; padding:10px; background: url('img/fundo.jpg') no-repeat center center fixed; background-size: cover; color: #fff; min-height: 100vh; }
+                  button{width:100%;padding:14px;margin-bottom:8px;background:rgba(0,0,0,0.6);border:1px solid #0f0;color:#0f0;border-radius:6px;font-weight:bold;}
+                  .btn-connect{background:rgba(0,100,0,0.7);border-color:#0f0;}
+                  .btn-back{background:rgba(100,0,0,0.7);border-color:#f00;}
+                  .menu-screen{display:none;} #main-menu{display:block;}
+                  #console{height:80px;background:rgba(0,0,0,0.9);color:#0f0;overflow-y:scroll;margin-bottom:10px;padding:5px;font-family:monospace;border:1px solid #0f0;}
+              </style>
+          </head>
+          <body>
+              <h1 style="color:#0f0;text-align:center;">MARAUDER</h1>
+              <button class="btn-connect" onclick="conectar()">⚡ CONECTAR USB ⚡</button>
+              <div id="console">Terminal pronto...</div>
+              <div id="main-menu" class="menu-screen">
+                  <button onclick="show('menu-bt')">🔹 Bluetooth</button>
+                  <button onclick="show('menu-atk')">💥 Ataques</button>
+                  <button onclick="show('menu-sis')">⚙️ Sistema</button>
+              </div>
+              <div id="menu-bt" class="menu-screen"><button onclick="enviar('sniffbt')">Sniff BT</button><button class="btn-back" onclick="show('main-menu')">Voltar</button></div>
+              <div id="menu-atk" class="menu-screen"><button onclick="enviar('attack -t beacon')">Beacon</button><button class="btn-back" onclick="show('main-menu')">Voltar</button></div>
+              <div id="menu-sis" class="menu-screen"><button onclick="enviar('reboot')">🔄 Reiniciar</button><button class="btn-back" onclick="show('main-menu')">Voltar</button></div>
+              <script src="cordova.js"></script>
+              <script>
+                  function show(id){document.querySelectorAll('.menu-screen').forEach(s=>s.style.display='none');document.getElementById(id).style.display='block';}
+                  function conectar(){if(window.serial)window.serial.requestPermission(()=>window.serial.open({baudRate:115200}),(e)=>alert(e));}
+                  function enviar(c){if(window.serial)window.serial.write(c+"\\n");}
+              </script>
+          </body>
+          </html>
+          EOF
+
+      - name: 🚀 Compilar
+        run: |
+          cd MarauderApp
+          cordova prepare android
+          cordova build android -- --no-daemon
+
+      - name: 📥 Baixar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MarauderApp-Definitivo
+          path: MarauderApp/platforms/android/app/build/outputs/apk/debug/app-debug.apk
